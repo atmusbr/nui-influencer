@@ -1,136 +1,162 @@
 <script setup>
 /**
- * Ranking da janela móvel. Aberto a qualquer jogador — é o que dá sentido à
- * pontuação e o que atrai candidatos, então esconder de quem ainda não participa
- * tiraria justamente o efeito.
+ * Ranking dos influencers na janela de avaliação.
  *
- * Os perfis vão junto e são clicáveis: este é o único lugar do painel onde um
- * jogador descobre as contas de quem produz conteúdo sobre a cidade.
+ * Aberto a qualquer jogador, inclusive quem ainda não participa: o ranking é o
+ * que dá sentido à pontuação, e escondê-lo de quem está se candidatando tiraria
+ * justamente o efeito de atrair gente para o programa.
+ *
+ * Estrutura espelhada do RankingView do streamer — as duas telas são o mesmo
+ * quadro de líderes com métricas diferentes. Sai o ponto de status (aqui não há
+ * "no ar") e sai a barra de frescor (aqui não há coleta para envelhecer).
  */
-import { onMounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref } from "vue";
 import fetchNui from "@utils/fetchNui";
+import openUrl from "@utils/openUrl";
 import { notify } from "@stores/notifications";
 import { theme } from "@stores/theme";
+import { panel } from "@stores/panel";
 import { formatNumber, formatCompact, platformColor } from "@utils/format";
-import openUrl from "@utils/openUrl";
-import PlatformIcon from "@components/PlatformIcon.vue";
 import Empty from "@components/Empty.vue";
+import PlatformIcon from "@components/PlatformIcon.vue";
 import Points from "@icons/Points.vue";
-import Eye from "@icons/Eye.vue";
 import Play from "@icons/Play.vue";
-import Spinner from "@icons/Spinner.vue";
+import Eye from "@icons/Eye.vue";
+import Peak from "@icons/Peak.vue";
 
 const entries = ref([]);
 const windowDays = ref(30);
-const loading = ref(true);
 
-const asArray = (value) => (Array.isArray(value) ? value : []);
+let timer = null;
 
 async function load() {
-  loading.value = true;
-  try {
-    const response = await fetchNui("Ranking", {});
-    entries.value = asArray(response?.Entries);
-    windowDays.value = response?.ScoreWindowDays || 30;
-  } finally {
-    loading.value = false;
-  }
+  const response = (await fetchNui("Ranking", {})) || {};
+  entries.value = Array.isArray(response.Entries) ? response.Entries : [];
+  windowDays.value = response.ScoreWindowDays || 30;
 }
 
-async function open(url) {
-  const result = await openUrl(url);
+/** O próprio jogador pode estar fora do corte da consulta (50 primeiros). */
+const outside = computed(
+  () => entries.value.length > 0 && !entries.value.some((entry) => entry.Self),
+);
+
+/**
+ * Abre o perfil no navegador do sistema. `window.open` não funciona no CEF do
+ * FiveM — quem faz isso é a native `openUrl`, e no dev sobra copiar o link.
+ */
+async function watchProfile(profile) {
+  const result = await openUrl(profile.Url);
 
   if (result === "copied") {
-    notify({ type: "amarelo", title: "Link copiado", text: "Cole no navegador para abrir." });
+    notify({ type: "amarelo", title: "Link copiado", text: profile.Url });
+  } else if (result === "failed") {
+    notify({ type: "vermelho", title: "Atenção", text: "Não foi possível abrir o endereço." });
   }
 }
 
-onMounted(load);
+/** Ouro, prata e bronze para o pódio; o resto fica neutro. */
+function positionClass(position) {
+  if (position === 1) return "bg-amber-400/15 text-amber-400 ring-amber-400/25";
+  if (position === 2) return "bg-slate-300/15 text-slate-300 ring-slate-300/25";
+  if (position === 3) return "bg-orange-400/15 text-orange-400 ring-orange-400/25";
+  return "bg-white/5 text-white/40 ring-white/10";
+}
+
+onMounted(() => {
+  load();
+  // Intervalo mais longo que o do streamer (10s): lá a audiência ao vivo muda a cada consulta de
+  // plataforma; aqui o ranking só se move quando um administrador aprova ou afere um vídeo.
+  timer = setInterval(() => {
+    if (panel.isOpen) load();
+  }, 30000);
+});
+
+onUnmounted(() => clearInterval(timer));
 </script>
 
 <template>
   <div class="size-full flex flex-col gap-3 overflow-hidden">
-    <div class="flex items-baseline justify-between shrink-0">
+    <div class="flex items-baseline justify-between gap-4 shrink-0">
       <p class="text-xs uppercase tracking-widest font-bold text-white/40">
-        Ranking dos últimos {{ windowDays }} dias
+        Pontuação dos últimos {{ windowDays }} dias
       </p>
-      <span class="text-xs text-white/30">{{ entries.length }} participante(s)</span>
+      <p v-if="outside" class="text-xs text-white/30">
+        Você ainda não aparece entre os primeiros colocados.
+      </p>
     </div>
 
-    <div v-if="loading" class="flex-1 flex items-center justify-center">
-      <Spinner class="size-6 text-white/30 animate-spin" />
-    </div>
+    <Empty v-if="entries.length === 0" text="Ninguém pontuou na janela de avaliação ainda." />
 
-    <div v-else class="flex-1 overflow-hidden overflow-y-auto scrollbar-hide">
-      <Empty v-if="entries.length === 0" text="Ninguém pontuou nesta janela ainda." />
-
-      <div v-else class="space-y-2">
-        <div
-          v-for="entry in entries"
-          :key="entry.Passport"
+    <div v-else class="flex-1 overflow-hidden overflow-y-auto scrollbar-hide space-y-1.5">
+      <div
+        v-for="entry in entries"
+        :key="entry.Passport"
+        :class="[
+          'flex items-center gap-3 py-2.5 px-4 rounded-md ring-1',
+          // A própria linha é destacada — sem isso o jogador teria que caçar o
+          // próprio nome numa lista de 50.
+          entry.Self
+            ? theme.grayscale
+              ? 'bg-white/10 ring-white/20'
+              : 'bg-main/10 ring-main/25'
+            : 'bg-white/5 ring-white/5',
+        ]"
+      >
+        <span
           :class="[
-            'flex items-center gap-4 py-2.5 px-4 rounded-md ring-1 transition-colors',
-            entry.Self
-              ? theme.grayscale
-                ? 'bg-white/10 ring-white/20'
-                : 'bg-main/10 ring-main/20'
-              : 'bg-white/5 ring-white/5',
+            'size-7 min-w-7 rounded-md flex items-center justify-center text-xs font-bold ring-1',
+            positionClass(entry.Position),
           ]"
         >
-          <!-- A posição é o dado que ordena tudo, então ela ganha largura fixa: sem isso os nomes
-               começariam em colunas diferentes conforme o ranking passasse de 9 para 10. -->
-          <span
+          {{ entry.Position }}
+        </span>
+
+        <div class="min-w-0 flex-1">
+          <p class="text-sm font-semibold truncate">{{ entry.Name }}</p>
+          <p class="text-xs text-white/40">#{{ entry.Passport }} · {{ entry.TierName || "-" }}</p>
+        </div>
+
+        <!-- Selos clicáveis: é daqui que um jogador sai para assistir ao conteúdo. Só o ícone, como
+             no streamer — com o @ escrito ao lado a faixa de selos empurrava as métricas para fora
+             do alinhamento assim que alguém tivesse três plataformas. -->
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button
+            v-for="profile in entry.Profiles"
+            :key="profile.Id"
+            type="button"
+            v-tooltip="`Abrir ${profile.Identifier} no ${profile.Platform}`"
+            :disabled="!profile.Url"
             :class="[
-              'w-8 shrink-0 text-center text-sm font-bold',
-              entry.Position <= 3 ? 'text-amber-400' : 'text-white/30',
+              'size-6 min-w-6 rounded flex items-center justify-center ring-1 transition hover:brightness-150 disabled:cursor-not-allowed',
+              platformColor(profile.Platform),
             ]"
+            @click.stop="watchProfile(profile)"
           >
-            {{ entry.Position }}º
+            <PlatformIcon :platform="profile.Platform" class="size-3.5" />
+          </button>
+        </div>
+
+        <div class="flex items-center gap-4 text-xs text-white/50 shrink-0">
+          <span v-tooltip="'Vídeos aprovados na janela'" class="flex items-center gap-1.5">
+            <Play class="size-3.5" />{{ entry.Videos }}
           </span>
-
-          <div class="w-56 shrink-0 min-w-0">
-            <p class="text-sm font-semibold truncate">{{ entry.Name }}</p>
-            <p class="text-xs text-white/30 truncate">
-              {{ entry.TierName || "Sem nível" }} · {{ entry.Passport }}
-            </p>
-          </div>
-
-          <!-- Selos clicáveis. Perfis públicos, nada a proteger — e é aqui que a divulgação
-               prometida ao influencer de fato acontece. -->
-          <div class="flex-1 min-w-0 flex items-center gap-1.5">
-            <button
-              v-for="profile in entry.Profiles"
-              :key="profile.Id"
-              v-tooltip="`Abrir @${profile.Identifier} no ${profile.Platform}`"
-              type="button"
-              :class="[
-                'flex items-center gap-1.5 py-1 px-2 rounded text-xs ring-1 transition-opacity hover:opacity-70',
-                platformColor(profile.Platform),
-              ]"
-              @click="open(profile.Url)"
-            >
-              <PlatformIcon :platform="profile.Platform" class="size-3.5 min-w-3.5" />
-              <span class="max-w-28 truncate">{{ profile.Identifier }}</span>
-            </button>
-          </div>
-
-          <span v-tooltip="'Vídeos aprovados na janela'" class="w-16 flex items-center justify-end gap-1.5 text-sm text-white/50">
-            <Play class="size-3.5 min-w-3.5" />{{ formatNumber(entry.Videos) }}
+          <span v-tooltip="'Visualizações somadas na janela'" class="flex items-center gap-1.5">
+            <Eye class="size-3.5" />{{ formatCompact(entry.Views) }}
           </span>
-
-          <span v-tooltip="'Visualizações somadas'" class="w-20 flex items-center justify-end gap-1.5 text-sm text-white/50">
-            <Eye class="size-3.5 min-w-3.5" />{{ formatCompact(entry.Views) }}
-          </span>
-
-          <span
-            :class="[
-              'w-24 flex items-center justify-end gap-1.5 text-sm font-bold',
-              theme.grayscale ? 'text-white' : 'text-main',
-            ]"
-          >
-            <Points class="size-4 min-w-4" />{{ formatNumber(entry.Score) }}
+          <span v-tooltip="'Melhor vídeo na janela'" class="flex items-center gap-1.5">
+            <Peak class="size-3.5" />{{ formatCompact(entry.Best) }}
           </span>
         </div>
+
+        <span
+          v-tooltip="'Pontuação na janela'"
+          :class="[
+            'flex items-center gap-1.5 text-sm font-bold shrink-0 w-24 justify-end',
+            theme.grayscale ? 'text-white' : 'text-main',
+          ]"
+        >
+          <Points class="size-4" />{{ formatNumber(entry.Score) }}
+        </span>
       </div>
     </div>
   </div>

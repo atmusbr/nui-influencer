@@ -128,12 +128,9 @@ const requirements = computed(() => {
       <!-- A re-aferição é o que faz valer a pena enviar cedo, e ninguém adivinharia que ela existe:
            sem essa linha, o influencer esperaria o vídeo "amadurecer" antes de mandar, e a fila
            receberia tudo semanas depois de publicado. -->
-      <p class="text-xs text-white/40 flex items-start gap-1.5 px-1 leading-relaxed">
-        <Info class="size-3.5 min-w-3.5 mt-0.5" />
-        <span>
-          Envie assim que publicar. Conforme as visualizações crescerem, um administrador pode
-          re-aferir o vídeo e você recebe a diferença — não perde nada por enviar cedo.
-        </span>
+      <p class="text-xs text-white/40 flex items-center gap-1.5 px-1">
+        <Info class="size-3.5 min-w-3.5" />
+        Envie assim que publicar: o vídeo pode ser re-aferido depois e você recebe a diferença.
       </p>
     </div>
 

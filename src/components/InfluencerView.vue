@@ -36,9 +36,8 @@ import Textarea from "@components/Textarea.vue";
 import Dialog from "@components/Dialog.vue";
 import Empty from "@components/Empty.vue";
 import ActionButton from "@components/ActionButton.vue";
-import Creative from "@icons/Creative.vue";
+import Rocket from "@icons/Rocket.vue";
 import Points from "@icons/Points.vue";
-import Wallet from "@icons/Wallet.vue";
 import Eye from "@icons/Eye.vue";
 import Play from "@icons/Play.vue";
 import Plus from "@icons/Plus.vue";
@@ -48,6 +47,7 @@ import Clock from "@icons/Clock.vue";
 import Info from "@icons/Info.vue";
 import Warning from "@icons/Warning.vue";
 import Exchange from "@icons/Exchange.vue";
+import Edit from "@icons/Edit.vue";
 
 // Embutido dentro da aba "Meu Painel" do modo administrativo, o título vira o segundo cabeçalho da
 // mesma tela — as abas continuam, o bloco de identidade sai.
@@ -64,6 +64,36 @@ const TABS = [
 // Candidatura / troca de perfil
 const form = reactive({ Profiles: {}, Message: "" });
 const sending = ref(false);
+
+// Troca de perfil de quem já está no programa — mesmo callback da candidatura, com Kind = 1.
+const changing = ref(false);
+
+watch(changing, (value) => (value ? pushDialog() : popDialog()));
+
+/** Um pedido de troca em análise trava o botão; um reprovado precisa mostrar o motivo. */
+const pendingChange = computed(() =>
+  panel.application?.Kind === 1 && panel.application?.Status === 0 ? panel.application : null,
+);
+
+const rejectedChange = computed(() =>
+  panel.application?.Kind === 1 && panel.application?.Status === 2 ? panel.application : null,
+);
+
+/**
+ * Totais do histórico completo, para as legendas dos cards.
+ *
+ * `panel.stats` só cobre a janela de avaliação — é ela que define o nível. O histórico inteiro já
+ * está no client (`panel.videos`), então somá-lo aqui não custa consulta e responde a pergunta que
+ * o número da janela levanta: "então eu só fiz isso?".
+ */
+const totals = computed(() => {
+  const approved = panel.videos.filter((video) => video.Status === 1);
+
+  return {
+    videos: approved.length,
+    views: approved.reduce((sum, video) => sum + (video.Views || 0), 0),
+  };
+});
 
 // Submissão de vídeo
 const link = ref("");
@@ -112,10 +142,18 @@ async function sendApplication() {
     notify({ type: "verde", title: "Tudo certo", text: response.Message });
     form.Profiles = {};
     form.Message = "";
+    changing.value = false;
     await refresh();
   } finally {
     sending.value = false;
   }
+}
+
+/** Abre a troca já preenchida com os perfis atuais: quem troca um mexe em um, não redigita todos. */
+function openChange() {
+  form.Profiles = Object.fromEntries(panel.profiles.map((entry) => [entry.Platform, entry.Identifier]));
+  form.Message = "";
+  changing.value = true;
 }
 
 async function submitVideo() {
@@ -168,8 +206,8 @@ async function open(url) {
 </script>
 
 <template>
-  <div class="size-full flex flex-col gap-5 overflow-hidden">
-    <div v-if="!embedded || isInfluencer" class="flex items-start justify-between gap-4 shrink-0">
+  <div class="size-full flex flex-col gap-6 overflow-hidden">
+    <div class="flex items-center gap-4 shrink-0">
       <div v-if="!embedded" class="flex items-center gap-3">
         <div
           :class="[
@@ -177,17 +215,15 @@ async function open(url) {
             theme.grayscale ? 'bg-white/10 text-white ring-white/20' : 'bg-main/10 text-main ring-main/20',
           ]"
         >
-          <Creative class="size-5" />
+          <Rocket class="size-5" />
         </div>
         <div>
           <h1 class="text-lg font-bold leading-4">INFLUENCERS</h1>
-          <span class="text-xs text-white/40 font-bold leading-4">
-            {{ panel.tierName ? panel.tierName.toUpperCase() : "PROGRAMA DE CONTEÚDO" }}
-          </span>
+          <span class="text-xs text-white/40 font-bold leading-4">PROGRAMA DE PARCEIROS</span>
         </div>
       </div>
 
-      <nav v-if="isInfluencer" class="flex items-center gap-2 ml-auto">
+      <nav class="flex items-center gap-2 ml-auto">
         <button
           v-for="tab in TABS"
           :key="tab.key"
@@ -208,14 +244,22 @@ async function open(url) {
       </nav>
     </div>
 
+    <!-- Troca de aba com fade curto e `out-in`, igual ao painel administrativo. As chaves são
+         obrigatórias: sem elas o Vue reaproveitaria o elemento e não haveria transição.
+         Ranking e Loja vêm primeiro e SEM invólucro: os dois trazem o próprio dimensionamento na
+         raiz (`ShopView` é `flex-1`, e envolvê-lo num div não-flex faz o painel de detalhe encolher
+         para a altura do conteúdo em vez de ocupar a coluna inteira). -->
     <Transition name="fade-fast" mode="out-in">
+      <RankingView v-if="panel.influencerScreen === 'ranking'" key="ranking" />
+      <ShopView v-else-if="panel.influencerScreen === 'shop'" key="shop" />
+
       <!-- CANDIDATURA -->
-      <div v-if="!isInfluencer" key="apply" class="stagger flex-1 flex gap-6 overflow-hidden">
+      <div v-else-if="!isInfluencer" key="apply" class="stagger flex-1 flex gap-6 overflow-hidden">
         <div class="w-[26rem] shrink-0 flex flex-col gap-3 overflow-hidden">
           <!-- Em análise: o formulário some porque um segundo envio seria recusado pelo servidor, e
                deixá-lo visível só faria a pessoa preencher duas vezes para nada. -->
           <template v-if="hasPendingApplication">
-            <Container class="flex-1 flex flex-col items-center justify-center gap-4 p-8 text-center">
+            <Container class="flex-1 flex flex-col items-center justify-center gap-4 p-8 text-center overflow-y-auto scrollbar-hide">
               <div
                 :class="[
                   'size-14 rounded-full flex items-center justify-center',
@@ -227,29 +271,40 @@ async function open(url) {
               <div>
                 <p class="font-bold">Candidatura em análise</p>
                 <p class="text-sm text-white/40 mt-1">
-                  Enviada {{ formatRelative(panel.application?.CreatedAt) }}. Você será avisado no jogo
-                  assim que um administrador avaliar.
+                  Enviada {{ formatRelative(panel.application.CreatedAt) }}. Você recebe um aviso assim que houver resposta — não precisa manter o painel aberto.
                 </p>
               </div>
 
+              <!-- O que foi enviado. Sem isto, quem se candidatou dias atrás não tem como conferir se digitou
+                   certo, e o único caminho seria perguntar a um administrador. -->
               <div class="w-full space-y-1.5 pt-2">
                 <div
-                  v-for="profile in panel.application?.Profiles || []"
-                  :key="profile.Platform"
+                  v-for="entry in panel.application?.Profiles || []"
+                  :key="`${entry.Platform}-${entry.Identifier}`"
                   class="flex items-center gap-2.5 py-2 px-3 rounded-md bg-white/5 text-sm"
                 >
                   <span
-                    :class="['size-6 min-w-6 rounded flex items-center justify-center ring-1', platformColor(profile.Platform)]"
+                    :class="['size-6 min-w-6 rounded flex items-center justify-center ring-1', platformColor(entry.Platform)]"
                   >
-                    <PlatformIcon :platform="profile.Platform" class="size-3.5" />
+                    <PlatformIcon :platform="entry.Platform" class="size-3.5" />
                   </span>
-                  <span class="truncate">{{ profile.Identifier }}</span>
+                  <span class="truncate">{{ entry.Identifier }}</span>
                 </div>
               </div>
+
+              <p
+                v-if="panel.application?.Message"
+                class="w-full text-xs text-white/40 italic leading-relaxed text-left py-3 px-4 rounded-md bg-white/5"
+              >
+                "{{ panel.application?.Message }}"
+              </p>
             </Container>
           </template>
 
-          <template v-else>
+          <!-- Mesmo cartão da tela de análise, e ele envolve a coluna inteira: aviso, campos e
+               botão. Só o miolo rola — o botão fica ancorado no rodapé do cartão, no lugar onde
+               estaria de qualquer jeito, sem depender de a pessoa rolar até o fim para achá-lo. -->
+          <Container v-else class="flex-1 flex flex-col gap-3 p-5 overflow-hidden">
             <!-- Reprovada: o motivo fica acima do formulário, senão a pessoa reenviaria a mesma
                  coisa e seria reprovada pela mesma razão. -->
             <div
@@ -286,61 +341,109 @@ async function open(url) {
             >
               {{ sending ? "Enviando..." : "Enviar candidatura" }}
             </button>
-          </template>
+          </Container>
         </div>
 
         <div class="flex-1 min-w-0"><ProgramGuide /></div>
       </div>
 
       <!-- MEUS VÍDEOS -->
-      <div v-else-if="panel.influencerScreen === 'videos'" key="videos" class="stagger flex-1 flex flex-col gap-4 overflow-hidden">
-        <div class="grid grid-cols-4 gap-3 shrink-0">
-          <Container class="p-4">
-            <p class="text-xs uppercase tracking-widest font-bold text-white/40">Pontuação</p>
-            <p :class="['text-2xl font-bold mt-1', theme.grayscale ? 'text-white' : 'text-main']">
-              {{ formatNumber(panel.score) }}
+      <div v-else key="videos" class="stagger flex-1 flex flex-col gap-4 overflow-hidden">
+        <!-- Mesma grade do dashboard do streamer: oito células iguais, rótulo pequeno em caixa alta,
+             valor grande e uma legenda que diz de que recorte aquele número é. Sem ícone e sem cor
+             de destaque dentro do card — com oito células, qualquer um dos dois vira ruído. -->
+        <div class="grid grid-cols-8 gap-2 shrink-0">
+          <div class="py-3 px-4 rounded-md ring-1 ring-white/5 bg-white/5">
+            <p class="text-[0.65rem] text-white/40 font-bold uppercase tracking-widest">Pontuação</p>
+            <p class="text-xl font-semibold mt-0.5">{{ formatNumber(panel.score) }}</p>
+            <p class="text-xs text-white/40">últimos {{ panel.scoreWindowDays }} dias</p>
+          </div>
+          <div class="py-3 px-4 rounded-md ring-1 ring-white/5 bg-white/5">
+            <p class="text-[0.65rem] text-white/40 font-bold uppercase tracking-widest">Nível</p>
+            <p class="text-xl font-semibold mt-0.5">{{ panel.tierName || "-" }}</p>
+            <p v-if="tierProgress.next" class="text-xs text-white/40">
+              +{{ formatNumber(tierProgress.needed) }} pro {{ tierProgress.name }}
             </p>
-            <!-- Barra de progresso em vez de só o número: "faltam 2.300 para Creator" responde a
-                 pergunta que o número sozinho levanta. -->
-            <template v-if="tierProgress.next">
-              <div class="h-1 w-full rounded-full bg-white/10 mt-2.5 overflow-hidden">
-                <div
-                  :class="['h-full rounded-full transition-all', theme.grayscale ? 'bg-white' : 'bg-main']"
-                  :style="{ width: `${tierProgress.ratio * 100}%` }"
-                />
-              </div>
-              <p class="text-xs text-white/30 mt-1.5">
-                Faltam {{ formatNumber(tierProgress.needed) }} para {{ tierProgress.name }}
-              </p>
-            </template>
-            <p v-else class="text-xs text-white/30 mt-2.5">Você está no topo da escada.</p>
-          </Container>
+            <p v-else class="text-xs text-white/40">nível máximo</p>
+          </div>
+          <div class="py-3 px-4 rounded-md ring-1 ring-white/5 bg-white/5">
+            <p class="text-[0.65rem] text-white/40 font-bold uppercase tracking-widest">Saldo</p>
+            <p class="text-xl font-semibold mt-0.5">{{ formatNumber(panel.balance) }}</p>
+            <p class="text-xs text-white/40">para resgatar</p>
+          </div>
+          <div class="py-3 px-4 rounded-md ring-1 ring-white/5 bg-white/5">
+            <p class="text-[0.65rem] text-white/40 font-bold uppercase tracking-widest">Aprovados</p>
+            <p class="text-xl font-semibold mt-0.5">{{ formatNumber(panel.stats?.Videos || 0) }}</p>
+            <p class="text-xs text-white/40">{{ totals.videos }} no histórico</p>
+          </div>
 
-          <Container class="p-4">
-            <p class="text-xs uppercase tracking-widest font-bold text-white/40">Saldo da loja</p>
-            <p class="text-2xl font-bold mt-1 flex items-center gap-2">
-              <Wallet class="size-5 text-white/30" />{{ formatNumber(panel.balance) }}
-            </p>
-            <p class="text-xs text-white/30 mt-2.5">Pontos disponíveis para resgatar.</p>
-          </Container>
+          <div class="py-3 px-4 rounded-md ring-1 ring-white/5 bg-white/5">
+            <p class="text-[0.65rem] text-white/40 font-bold uppercase tracking-widest">Visualizações</p>
+            <p class="text-xl font-semibold mt-0.5">{{ formatCompact(panel.stats?.Views || 0) }}</p>
+            <p class="text-xs text-white/40">{{ formatCompact(totals.views) }} total</p>
+          </div>
+          <div class="py-3 px-4 rounded-md ring-1 ring-white/5 bg-white/5">
+            <p class="text-[0.65rem] text-white/40 font-bold uppercase tracking-widest">Média/vídeo</p>
+            <p class="text-xl font-semibold mt-0.5">{{ formatCompact(panel.stats?.Average || 0) }}</p>
+            <p class="text-xs text-white/40">visualizações</p>
+          </div>
+          <div class="py-3 px-4 rounded-md ring-1 ring-white/5 bg-white/5">
+            <p class="text-[0.65rem] text-white/40 font-bold uppercase tracking-widest">Melhor vídeo</p>
+            <p class="text-xl font-semibold mt-0.5">{{ formatCompact(panel.stats?.Best || 0) }}</p>
+            <p class="text-xs text-white/40">visualizações</p>
+          </div>
+          <div class="py-3 px-4 rounded-md ring-1 ring-white/5 bg-white/5">
+            <p class="text-[0.65rem] text-white/40 font-bold uppercase tracking-widest">Em análise</p>
+            <p class="text-xl font-semibold mt-0.5">{{ panel.quota?.Pending || 0 }}</p>
+            <p class="text-xs text-white/40">de {{ panel.quota?.MaxPending || 0 }} por vez</p>
+          </div>
+        </div>
 
-          <Container class="p-4">
-            <p class="text-xs uppercase tracking-widest font-bold text-white/40">Vídeos aprovados</p>
-            <p class="text-2xl font-bold mt-1 flex items-center gap-2">
-              <Play class="size-5 text-white/30" />{{ formatNumber(panel.stats?.Videos || 0) }}
-            </p>
-            <p class="text-xs text-white/30 mt-2.5">Nos últimos {{ panel.scoreWindowDays }} dias.</p>
-          </Container>
+        <div v-if="tierProgress.next" class="h-1 rounded-full bg-white/10 overflow-hidden shrink-0">
+          <div
+            :class="['h-full rounded-full transition-all duration-500', theme.grayscale ? 'bg-white' : 'bg-main']"
+            :style="{ width: `${Math.round(tierProgress.ratio * 100)}%` }"
+          />
+        </div>
 
-          <Container class="p-4">
-            <p class="text-xs uppercase tracking-widest font-bold text-white/40">Visualizações</p>
-            <p class="text-2xl font-bold mt-1 flex items-center gap-2">
-              <Eye class="size-5 text-white/30" />{{ formatCompact(panel.stats?.Views || 0) }}
-            </p>
-            <p class="text-xs text-white/30 mt-2.5">
-              Média de {{ formatCompact(panel.stats?.Average || 0) }} por vídeo.
-            </p>
-          </Container>
+        <div class="flex flex-wrap items-center gap-2 shrink-0">
+          <span
+            v-for="profile in panel.profiles"
+            :key="profile.Id"
+            :class="['flex items-center gap-2 py-1.5 px-3 rounded-md text-sm ring-1', platformColor(profile.Platform)]"
+          >
+            <PlatformIcon :platform="profile.Platform" class="size-4 min-w-4" />
+            <span class="font-semibold">{{ profile.Identifier }}</span>
+            <Warning
+              v-if="!profile.Enabled"
+              v-tooltip="'Perfil desativado por um administrador — não aceita envios'"
+              class="size-3.5 min-w-3.5 opacity-70"
+            />
+          </span>
+
+          <span
+            v-if="pendingChange"
+            class="py-1.5 px-3 rounded-md text-sm ring-1 ring-amber-400/20 bg-amber-400/10 text-amber-400"
+          >
+            Troca de perfil em análise
+          </span>
+          <button
+            v-else
+            type="button"
+            class="flex items-center gap-2 py-1.5 px-3 rounded-md text-sm text-white/50 bg-white/5 ring-1 ring-white/10 hover:bg-white/10 hover:text-white transition-colors"
+            @click="openChange"
+          >
+            <Edit class="size-3.5 min-w-3.5" />
+            <span>Trocar perfil</span>
+          </button>
+        </div>
+
+        <div
+          v-if="rejectedChange"
+          class="py-2 px-4 rounded-md ring-1 ring-red-500/20 bg-red-500/10 shrink-0 text-xs"
+        >
+          <span class="font-semibold text-red-400">Troca de perfil reprovada</span>
+          <span class="text-white/60"> · {{ rejectedChange.ReviewNote }}</span>
         </div>
 
         <!-- Enviar vídeo. Sem seletor de plataforma: o servidor descobre pelo domínio do link, e um
@@ -449,8 +552,9 @@ async function open(url) {
             </div>
           </div>
 
-          <!-- Ajustes manuais. Sem esta coluna, pontos apareceriam do nada no card acima — efeito
-               pior que não ter o recurso. -->
+          <!-- Coluna à direita em vez de faixa horizontal: os lançamentos são poucos e curtos, e
+               empilhados em largura total roubavam da lista ao lado a altura que ela usa de verdade.
+               Sem esta coluna, pontos creditados por um admin apareceriam do nada nos cards acima. -->
           <div v-if="panel.adjustments.length > 0" class="w-72 shrink-0 flex flex-col gap-2 overflow-hidden">
             <p class="text-xs uppercase tracking-widest font-bold text-white/40 shrink-0">
               Ajustes da administração
@@ -461,11 +565,13 @@ async function open(url) {
                 :key="entry.Id"
                 class="py-2 px-3 rounded-md ring-1 ring-white/5 bg-white/5"
               >
-                <p class="flex items-center justify-between text-xs">
+                <p class="flex items-center justify-between gap-2 text-xs">
                   <b :class="entry.Score > 0 ? 'text-emerald-400' : 'text-red-400'">
                     {{ entry.Score > 0 ? "+" : "" }}{{ formatNumber(entry.Score) }}
                   </b>
-                  <span class="text-white/30">{{ formatRelative(entry.CreatedAt) }}</span>
+                  <span class="text-white/30 truncate">
+                    {{ entry.CreatedByName }} · {{ formatRelative(entry.CreatedAt) }}
+                  </span>
                 </p>
                 <p class="text-xs text-white/40 mt-1 leading-relaxed">{{ entry.Reason }}</p>
               </div>
@@ -474,14 +580,40 @@ async function open(url) {
         </div>
       </div>
 
-      <div v-else-if="panel.influencerScreen === 'ranking'" key="ranking" class="stagger flex-1 overflow-hidden">
-        <RankingView />
-      </div>
-
-      <div v-else key="shop" class="stagger flex-1 overflow-hidden">
-        <ShopView />
-      </div>
     </Transition>
+
+    <!-- TROCA DE PERFIL -->
+    <Dialog
+      :show="changing"
+      title="Trocar perfil"
+      :icon="Edit"
+      confirm-text="Enviar pedido"
+      :loading="sending"
+      @close="changing = false"
+      @confirm="sendApplication"
+    >
+      <div class="space-y-3 text-left">
+        <p class="text-sm text-white/60 text-center">
+          O pedido descreve o conjunto <b>completo</b> de perfis. Deixar uma plataforma em branco
+          remove o perfil dela do programa.
+        </p>
+
+        <ProfileFields v-model="form.Profiles" />
+
+        <Textarea
+          v-model="form.Message"
+          label="Motivo da troca"
+          placeholder="Ex.: mudei de conta, a antiga foi derrubada"
+          :rows="3"
+          :max="500"
+        />
+
+        <small class="block text-white/40 text-xs px-1">
+          Os vídeos já aprovados continuam valendo — a pontuação deles sai da janela sozinha com o
+          tempo, não é apagada por trocar de conta.
+        </small>
+      </div>
+    </Dialog>
 
     <!-- DETALHE DO VÍDEO -->
     <Dialog

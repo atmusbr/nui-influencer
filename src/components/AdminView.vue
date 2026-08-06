@@ -24,13 +24,12 @@ import ShopAdmin from "@components/ShopAdmin.vue";
 import ProfileFields from "@components/ProfileFields.vue";
 import PlatformIcon from "@components/PlatformIcon.vue";
 import SearchInput from "@components/SearchInput.vue";
-import Container from "@components/Container.vue";
 import ActionButton from "@components/ActionButton.vue";
 import Dialog from "@components/Dialog.vue";
 import Input from "@components/Input.vue";
 import Textarea from "@components/Textarea.vue";
 import Empty from "@components/Empty.vue";
-import Creative from "@icons/Creative.vue";
+import Rocket from "@icons/Rocket.vue";
 import Inbox from "@icons/Inbox.vue";
 import Play from "@icons/Play.vue";
 import Trophy from "@icons/Trophy.vue";
@@ -52,7 +51,7 @@ const TABS = [
   { key: "applications", label: "Candidaturas", icon: Inbox },
   { key: "influencers", label: "Influencers", icon: Trophy },
   { key: "shop", label: "Loja", icon: Shop },
-  { key: "mine", label: "Meu Painel", icon: Creative },
+  { key: "mine", label: "Meu Painel", icon: Rocket },
 ];
 
 const queue = ref([]);
@@ -347,7 +346,7 @@ async function open(url) {
             theme.grayscale ? 'bg-white/10 text-white ring-white/20' : 'bg-main/10 text-main ring-main/20',
           ]"
         >
-          <Creative class="size-5" />
+          <Rocket class="size-5" />
         </div>
         <div>
           <h1 class="text-lg font-bold leading-4">INFLUENCERS</h1>

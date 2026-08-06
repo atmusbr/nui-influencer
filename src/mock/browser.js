@@ -12,6 +12,7 @@
  * CDN, então as chaves usadas na loja abaixo são as reais do vRP.
  */
 import isBrowser from "@utils/isBrowser";
+import { theme } from "@stores/theme";
 import { panel } from "@stores/panel";
 
 if (import.meta.env.DEV && isBrowser()) {
@@ -281,16 +282,27 @@ if (import.meta.env.DEV && isBrowser()) {
     },
   ];
 
+  const label = (key) => theme.value.items?.[key]?.Name || key;
+
+  // Alias do saldo do jogador do seed. Existe para os handlers da loja abaixo serem idênticos aos do
+  // mock do streamer, linha por linha — a loja é o mesmo produto nos dois resources, e qualquer
+  // divergência aqui vira divergência de comportamento que ninguém percebe até operar.
+  const balance = () => balanceOf(1);
+
   let shopItems = [
-    { Id: 1, Item: "colete", Category: "Equipamento", Cost: 400, Amount: 1, Stock: -1, PerPlayer: 0, Enabled: true, Taken: 0 },
-    { Id: 2, Item: "algema", Category: "Equipamento", Cost: 250, Amount: 2, Stock: 8, PerPlayer: 2, Enabled: true, Taken: 1 },
-    { Id: 3, Item: "bandagem", Category: "Consumível", Cost: 100, Amount: 5, Stock: -1, PerPlayer: 0, Enabled: true, Taken: 0 },
-    { Id: 4, Item: "lockpick", Category: "Consumível", Cost: 900, Amount: 1, Stock: 0, PerPlayer: 1, Enabled: true, Taken: 0 },
-    { Id: 5, Item: "radio", Category: "Equipamento", Cost: 1500, Amount: 1, Stock: -1, PerPlayer: 1, Enabled: false, Taken: 0 },
+    { Id: 1, Item: "vest", Category: "Equipamento", Cost: 800, Amount: 1, Stock: -1, PerPlayer: 0, Enabled: true, Taken: 0 },
+    { Id: 2, Item: "bandage", Category: "Equipamento", Cost: 400, Amount: 5, Stock: 12, PerPlayer: 0, Enabled: true, Taken: 0 },
+    { Id: 3, Item: "handcuff", Category: "Equipamento", Cost: 1200, Amount: 1, Stock: 3, PerPlayer: 1, Enabled: true, Taken: 0 },
+    { Id: 4, Item: "radio", Category: "Equipamento", Cost: 2600, Amount: 1, Stock: -1, PerPlayer: 1, Enabled: true, Taken: 0 },
+    { Id: 5, Item: "water", Category: "Consumível", Cost: 100, Amount: 10, Stock: -1, PerPlayer: 4, Enabled: true, Taken: 1 },
+    { Id: 6, Item: "hamburger", Category: "Consumível", Cost: 250, Amount: 3, Stock: -1, PerPlayer: 0, Enabled: true, Taken: 0 },
+    { Id: 7, Item: "purifiedwater", Category: "Consumível", Cost: 900, Amount: 1, Stock: 0, PerPlayer: 0, Enabled: true, Taken: 0 },
+    { Id: 8, Item: "medkit", Category: "Exclusivo", Cost: 12000, Amount: 1, Stock: 5, PerPlayer: 1, Enabled: false, Taken: 0 },
   ];
 
   let shopOrders = [
-    { Id: 1, Passport: 1, Name: "Algema", Cost: 250, Quantity: 1, Delivered: true, CreatedAt: now() - 172800 },
+    { Id: 1, Passport: 1, Name: "Felipe Medeiros", Item: "Garrafa de Água", Cost: 100, Quantity: 1, Type: "item", Delivered: true, CreatedAt: now() - 260000 },
+    { Id: 2, Passport: 12, Name: "Marina Costa", Item: "Colete Balístico", Cost: 800, Quantity: 1, Type: "item", Delivered: false, CreatedAt: now() - 4000 },
   ];
 
   const adjustedOf = (passport) =>
@@ -640,7 +652,7 @@ if (import.meta.env.DEV && isBrowser()) {
         Profiles: withUrl(profiles),
         Tier: tierOf(scoreOf(1)),
         TierName: TIER_NAMES[tierOf(scoreOf(1))],
-        Balance: balanceOf(1),
+        Balance: balance(),
       },
       {
         Passport: 42,
@@ -758,19 +770,19 @@ if (import.meta.env.DEV && isBrowser()) {
     },
 
     Shop: () => ({
-      Items: isAdmin ? shopItems.map(clone) : shopItems.filter((item) => item.Enabled).map(clone),
-      Orders: shopOrders.filter((order) => order.Passport === 1).map(clone),
-      Balance: balanceOf(1),
+      Items: shopItems.filter((item) => isAdmin || item.Enabled).map(clone),
+      Orders: shopOrders
+        .filter((order) => order.Passport === 1)
+        .map((order) => ({ ...order, Name: order.Item })),
+      Balance: balance(),
       IsAdmin: isAdmin,
     }),
 
     Buy: (body) => {
-      const item = shopItems.find((entry) => entry.Id === body.Id);
+      const item = shopItems.find((i) => i.Id === body.Id);
       if (!item) return { Success: false, Message: "Item não encontrado." };
-      if (!item.Enabled) return { Success: false, Message: "Este item não está disponível." };
 
-      const quantity = Math.max(Math.floor(Number(body.Amount) || 1), 1);
-
+      const quantity = Math.max(Number(body.Amount) || 1, 1);
       if (item.Stock >= 0 && item.Stock < quantity) {
         return {
           Success: false,
@@ -786,18 +798,27 @@ if (import.meta.env.DEV && isBrowser()) {
       }
 
       const cost = item.Cost * quantity;
-      const balance = balanceOf(1);
-      if (balance < cost) {
-        return { Success: false, Message: `Saldo insuficiente. Faltam ${cost - balance} pontos.` };
+      if (balance() < cost) {
+        return { Success: false, Message: `Saldo insuficiente. Faltam ${cost - balance()} pontos.` };
       }
 
+      const units = item.Amount * quantity;
+      const name = label(item.Item);
+
+      // No servidor a entrega falha quando a mochila está cheia, e o pedido fica pendente para o
+      // admin resolver. `nui.breakDelivery()` reproduz esse caminho, que é o único jeito de ver a
+      // fila de entregas com algo dentro.
+      const delivered = !breakDelivery;
+
       shopOrders.unshift({
-        Id: Math.max(0, ...shopOrders.map((order) => order.Id)) + 1,
+        Id: Math.max(0, ...shopOrders.map((o) => o.Id)) + 1,
         Passport: 1,
-        Name: item.Item,
+        Name: "Felipe Medeiros",
+        Item: name,
         Cost: cost,
         Quantity: quantity,
-        Delivered: !breakDelivery,
+        Type: "item",
+        Delivered: delivered,
         CreatedAt: now(),
       });
 
@@ -806,46 +827,46 @@ if (import.meta.env.DEV && isBrowser()) {
 
       return {
         Success: true,
-        Message: breakDelivery
-          ? "Resgatado. A entrega ficou pendente — procure um administrador."
-          : "Resgatado!",
-        Balance: balanceOf(1),
+        Message: delivered
+          ? `${units}x ${name} resgatado!`
+          : `${units}x ${name} resgatado. A entrega ficou pendente — procure um administrador.`,
+        Balance: balance(),
       };
     },
 
     SaveShopItem: (body) => {
       if (!body.Item) return { Success: false, Message: "Escolha um item válido do inventário." };
 
-      if (body.Id) {
-        const target = shopItems.find((entry) => entry.Id === body.Id);
-        if (target) Object.assign(target, { ...body, Item: body.Item });
-      } else {
-        shopItems.push({
-          ...body,
-          Id: Math.max(0, ...shopItems.map((entry) => entry.Id)) + 1,
-          Taken: 0,
-        });
-      }
+      const next = {
+        Item: body.Item,
+        Category: body.Category || "Geral",
+        Cost: Number(body.Cost) || 0,
+        Amount: Number(body.Amount) || 1,
+        Stock: body.Stock == null ? -1 : Number(body.Stock),
+        PerPlayer: Number(body.PerPlayer) || 0,
+        Enabled: !!body.Enabled,
+      };
+
+      const existing = shopItems.find((i) => i.Id === body.Id);
+      if (existing) Object.assign(existing, next);
+      else shopItems.push({ ...next, Id: Math.max(0, ...shopItems.map((i) => i.Id)) + 1, Taken: 0 });
 
       return { Success: true, Message: "Item salvo." };
     },
 
     RemoveShopItem: (body) => {
-      const index = shopItems.findIndex((entry) => entry.Id === body.Id);
-      if (index === -1) return { Success: false, Message: "Item não encontrado." };
-
-      shopItems.splice(index, 1);
+      shopItems = shopItems.filter((i) => i.Id !== body.Id);
       return { Success: true, Message: "Item removido." };
     },
 
-    ShopOrders: () =>
-      shopOrders.map((order) => ({ ...clone(order), Passport: order.Passport, Name: "Felipe Medeiros", Item: order.Name })),
+    ShopOrders: () => shopOrders.map(clone),
 
     MarkDelivered: (body) => {
-      const target = shopOrders.find((order) => order.Id === body.Id);
-      if (!target || target.Delivered) return { Success: false, Message: "Pedido não encontrado ou já entregue." };
-
-      target.Delivered = true;
+      const order = shopOrders.find((o) => o.Id === body.Id);
+      if (!order || order.Delivered) {
+        return { Success: false, Message: "Pedido não encontrado ou já entregue." };
+      }
+      order.Delivered = true;
       return { Success: true, Message: "Entrega marcada como concluída." };
     },
   };
