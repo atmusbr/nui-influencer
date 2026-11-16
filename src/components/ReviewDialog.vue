@@ -97,12 +97,8 @@ async function confirm() {
       Note: note.value,
     });
 
-    if (!response?.Success) {
-      notify({ type: "vermelho", title: "Atenção", text: response?.Message || "Não foi possível revisar." });
-      return;
-    }
+    if (!response) return;
 
-    notify({ type: "verde", title: "Tudo certo", text: response.Message });
     emit("reviewed", props.index);
   } finally {
     saving.value = false;

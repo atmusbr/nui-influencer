@@ -16,6 +16,18 @@ import { theme } from "@stores/theme";
 import { panel } from "@stores/panel";
 
 if (import.meta.env.DEV && isBrowser()) {
+
+  const notifyResult = (success, message, result = success) => {
+    if (message) {
+      window.postMessage({
+        Action: "Notify",
+        Payload: { Title: success ? "Sucesso" : "Atenção", Message: message, Type: success ? "verde" : "amarelo" },
+      }, "*");
+    }
+
+    return result;
+  };
+
   const RESOURCE = "influencer";
   const THEME_URL = "https://cdn.atmus.dev.br/theme.json";
   const BACKGROUND_URL = "https://cdn.atmus.dev.br/background-blur.jpg";
@@ -426,48 +438,39 @@ if (import.meta.env.DEV && isBrowser()) {
 
     Apply: (body) => {
       if (!body.Profiles || body.Profiles.length === 0) {
-        return { Success: false, Message: "Informe pelo menos um perfil." };
+        return notifyResult(false, "Informe pelo menos um perfil.");
       }
 
       const kind = Number(body.Kind) === 1 ? 1 : 0;
       application = { Id: 99, Profiles: body.Profiles, Message: body.Message, Kind: kind, Status: 0, CreatedAt: now() };
 
-      return {
-        Success: true,
-        Message: kind === 1 ? "Pedido de troca enviado! Aguarde a análise." : "Candidatura enviada! Aguarde a análise.",
-      };
+      return notifyResult(true, kind === 1 ? "Pedido de troca enviado! Aguarde a análise." : "Candidatura enviada! Aguarde a análise.");
     },
 
     Submit: (body) => {
       const quota = quotaOf(1);
       if (quota.Pending >= quota.MaxPending) {
-        return { Success: false, Message: `Você já tem ${quota.MaxPending} vídeos aguardando revisão.` };
+        return notifyResult(false, `Você já tem ${quota.MaxPending} vídeos aguardando revisão.`);
       }
       if (quota.Used >= quota.Max) {
-        return { Success: false, Message: `Você já enviou ${quota.Max} vídeos nas últimas 24 horas.` };
+        return notifyResult(false, `Você já enviou ${quota.Max} vídeos nas últimas 24 horas.`);
       }
 
       const parsed = parseVideo(body.Url);
-      if (parsed.error) return { Success: false, Message: parsed.error };
+      if (parsed.error) return notifyResult(false, parsed.error);
 
       const profile = profiles.find((entry) => entry.Platform === parsed.platform && entry.Enabled);
       if (!profile) {
-        return { Success: false, Message: `Você não tem um perfil do ${parsed.platform} aprovado e ativo.` };
+        return notifyResult(false, `Você não tem um perfil do ${parsed.platform} aprovado e ativo.`);
       }
 
       if (parsed.handle && parsed.handle !== profile.Identifier) {
-        return {
-          Success: false,
-          Message: `Esse vídeo é do perfil @${parsed.handle}, e o seu cadastrado é @${profile.Identifier}.`,
-        };
+        return notifyResult(false, `Esse vídeo é do perfil @${parsed.handle}, e o seu cadastrado é @${profile.Identifier}.`);
       }
 
       const owner = videos.find((video) => video.Platform === parsed.platform && video.VideoRef === parsed.ref);
       if (owner) {
-        return {
-          Success: false,
-          Message: owner.Passport === 1 ? "Você já enviou esse vídeo." : "Esse vídeo já foi enviado por outra pessoa.",
-        };
+        return notifyResult(false, owner.Passport === 1 ? "Você já enviou esse vídeo." : "Esse vídeo já foi enviado por outra pessoa.");
       }
 
       const entry = {
@@ -486,7 +489,7 @@ if (import.meta.env.DEV && isBrowser()) {
       videos.unshift(entry);
       queue.push({ ...clone(entry), Name: "Felipe Medeiros", Profiles: withUrl(profiles) });
 
-      return { Success: true, Message: "Vídeo enviado! Ele entra na fila de revisão." };
+      return notifyResult(true, "Vídeo enviado! Ele entra na fila de revisão.");
     },
 
     Videos: (body) => {
@@ -549,13 +552,13 @@ if (import.meta.env.DEV && isBrowser()) {
 
     Review: (body) => {
       const target = applications.find((entry) => entry.Id === body.Id);
-      if (!target) return { Success: false, Message: "Esse pedido já foi analisado." };
+      if (!target) return notifyResult(false, "Esse pedido já foi analisado.");
       if (!body.Approve && !(body.Note || "").trim()) {
-        return { Success: false, Message: "Informe o motivo da reprovação." };
+        return notifyResult(false, "Informe o motivo da reprovação.");
       }
 
       target.Status = body.Approve ? 1 : 2;
-      return { Success: true, Message: body.Approve ? "Pedido aprovado." : "Pedido reprovado." };
+      return notifyResult(true, body.Approve ? "Pedido aprovado." : "Pedido reprovado.");
     },
 
     Queue: () => queue.map(clone),
@@ -563,12 +566,12 @@ if (import.meta.env.DEV && isBrowser()) {
     ReviewVideo: (body) => {
       const index = queue.findIndex((video) => video.Id === body.Id);
       const target = queue[index];
-      if (!target) return { Success: false, Message: "Vídeo não encontrado." };
+      if (!target) return notifyResult(false, "Vídeo não encontrado.");
 
       const mine = videos.find((video) => video.Id === body.Id);
 
       if (!body.Approve) {
-        if (!(body.Note || "").trim()) return { Success: false, Message: "Informe o motivo da reprovação." };
+        if (!(body.Note || "").trim()) return notifyResult(false, "Informe o motivo da reprovação.");
         queue.splice(index, 1);
         if (mine) {
           mine.Status = 2;
@@ -576,12 +579,12 @@ if (import.meta.env.DEV && isBrowser()) {
           mine.ReviewNote = body.Note;
           mine.ReviewedAt = now();
         }
-        return { Success: true, Message: "Vídeo reprovado." };
+        return notifyResult(true, "Vídeo reprovado.");
       }
 
       const views = Math.floor(Number(body.Views) || 0);
       if (views < settings.MinViews) {
-        return { Success: false, Message: `O programa exige pelo menos ${settings.MinViews} visualizações.` };
+        return notifyResult(false, `O programa exige pelo menos ${settings.MinViews} visualizações.`);
       }
 
       const score = videoScore(views);
@@ -603,19 +606,19 @@ if (import.meta.env.DEV && isBrowser()) {
         });
       }
 
-      return { Success: true, Message: `Vídeo aprovado. Rendeu ${score} pontos.` };
+      return notifyResult(true, `Vídeo aprovado. Rendeu ${score} pontos.`);
     },
 
     Remeasure: (body) => {
       const target = videos.find((video) => video.Id === body.Id);
       if (!target || target.Status !== 1) {
-        return { Success: false, Message: "Só vídeos aprovados podem ser re-aferidos." };
+        return notifyResult(false, "Só vídeos aprovados podem ser re-aferidos.");
       }
 
       const elapsed = now() - (target.MeasuredAt || 0);
       if (target.MeasuredAt && elapsed < settings.RemeasureHours * 3600) {
         const remaining = Math.ceil((settings.RemeasureHours * 3600 - elapsed) / 3600);
-        return { Success: false, Message: `Esse vídeo foi aferido há pouco. Aguarde ${remaining} hora(s).` };
+        return notifyResult(false, `Esse vídeo foi aferido há pouco. Aguarde ${remaining} hora(s).`);
       }
 
       const views = Math.floor(Number(body.Views) || 0);
@@ -636,10 +639,10 @@ if (import.meta.env.DEV && isBrowser()) {
       });
 
       if (delta === 0) {
-        return { Success: true, Message: "Audiência atualizada. O vídeo já tinha rendido tudo que podia." };
+        return notifyResult(true, "Audiência atualizada. O vídeo já tinha rendido tudo que podia.");
       }
 
-      return { Success: true, Message: `Audiência atualizada. ${delta > 0 ? "+" : ""}${delta} pontos.` };
+      return notifyResult(true, `Audiência atualizada. ${delta > 0 ? "+" : ""}${delta} pontos.`);
     },
 
     Influencers: () => [
@@ -681,8 +684,8 @@ if (import.meta.env.DEV && isBrowser()) {
 
     Adjust: (body) => {
       const score = Math.floor(Number(body.Score) || 0);
-      if (score === 0) return { Success: false, Message: "Informe um valor diferente de zero." };
-      if (!String(body.Reason || "").trim()) return { Success: false, Message: "Informe o motivo do ajuste." };
+      if (score === 0) return notifyResult(false, "Informe um valor diferente de zero.");
+      if (!String(body.Reason || "").trim()) return notifyResult(false, "Informe o motivo do ajuste.");
 
       adjustments.unshift({
         Id: Math.max(0, ...adjustments.map((entry) => entry.Id)) + 1,
@@ -693,7 +696,7 @@ if (import.meta.env.DEV && isBrowser()) {
         CreatedAt: now(),
       });
 
-      return { Success: true, Message: `Pontuação ajustada em ${score > 0 ? "+" : ""}${score}.` };
+      return notifyResult(true, `Pontuação ajustada em ${score > 0 ? "+" : ""}${score}.`);
     },
 
     Adjustments: (body) => {
@@ -702,49 +705,49 @@ if (import.meta.env.DEV && isBrowser()) {
     },
 
     AddInfluencer: (body) => {
-      if (!String(body.Passport || "").trim()) return { Success: false, Message: "Passaporte inválido." };
+      if (!String(body.Passport || "").trim()) return notifyResult(false, "Passaporte inválido.");
       if (!body.Profiles || body.Profiles.length === 0) {
-        return { Success: false, Message: "Informe pelo menos um perfil." };
+        return notifyResult(false, "Informe pelo menos um perfil.");
       }
 
-      return { Success: true, Message: `Passaporte ${body.Passport} entrou no programa.` };
+      return notifyResult(true, `Passaporte ${body.Passport} entrou no programa.`);
     },
 
     EditProfile: (body) => {
       const target = profiles.find((entry) => entry.Id === body.Id);
-      if (!target) return { Success: false, Message: "Perfil não encontrado." };
-      if (!String(body.Identifier || "").trim()) return { Success: false, Message: "Perfil inválido." };
+      if (!target) return notifyResult(false, "Perfil não encontrado.");
+      if (!String(body.Identifier || "").trim()) return notifyResult(false, "Perfil inválido.");
 
       target.Identifier = String(body.Identifier).trim().replace(/^@/, target.Platform === "Youtube" ? "@" : "");
-      return { Success: true, Message: "Perfil atualizado." };
+      return notifyResult(true, "Perfil atualizado.");
     },
 
     ToggleProfile: (body) => {
       const target = profiles.find((entry) => entry.Id === Number(body?.Id ?? body));
-      if (!target) return { Success: false, Message: "Perfil não encontrado." };
+      if (!target) return notifyResult(false, "Perfil não encontrado.");
 
       target.Enabled = !target.Enabled;
-      return { Success: true, Message: target.Enabled ? "Perfil ativado." : "Perfil desativado." };
+      return notifyResult(true, target.Enabled ? "Perfil ativado." : "Perfil desativado.");
     },
 
     RemoveProfile: (body) => {
       const id = Number(body?.Id ?? body);
       const index = profiles.findIndex((entry) => entry.Id === id);
-      if (index === -1) return { Success: false, Message: "Perfil não encontrado." };
+      if (index === -1) return notifyResult(false, "Perfil não encontrado.");
 
       profiles.splice(index, 1);
       const last = profiles.length === 0;
       if (last) hasProfiles = false;
 
-      return { Success: true, Message: last ? "Perfil removido. O jogador saiu do programa." : "Perfil removido." };
+      return notifyResult(true, last ? "Perfil removido. O jogador saiu do programa." : "Perfil removido.");
     },
 
     SaveSettings: (body) => {
       if (!(Number(body.ViewWeight) > 0)) {
-        return { Success: false, Message: "O peso por visualização precisa ser maior que zero." };
+        return notifyResult(false, "O peso por visualização precisa ser maior que zero.");
       }
       if (Number(body.MaxVideosPerDay) < 1 || Number(body.MaxPending) < 1) {
-        return { Success: false, Message: "Os limites de envio precisam ser pelo menos 1." };
+        return notifyResult(false, "Os limites de envio precisam ser pelo menos 1.");
       }
 
       Object.assign(settings, {
@@ -762,11 +765,7 @@ if (import.meta.env.DEV && isBrowser()) {
         AnnounceCooldownMinutes: Number(body.AnnounceCooldownMinutes),
       });
 
-      return {
-        Success: true,
-        Message: "Configurações salvas.",
-        Settings: { ...clone(settings), TierThresholds: tierList() },
-      };
+      return notifyResult(true, "Configurações salvas.", { ...clone(settings), TierThresholds: tierList() });
     },
 
     Shop: () => ({
@@ -780,26 +779,20 @@ if (import.meta.env.DEV && isBrowser()) {
 
     Buy: (body) => {
       const item = shopItems.find((i) => i.Id === body.Id);
-      if (!item) return { Success: false, Message: "Item não encontrado." };
+      if (!item) return notifyResult(false, "Item não encontrado.");
 
       const quantity = Math.max(Number(body.Amount) || 1, 1);
       if (item.Stock >= 0 && item.Stock < quantity) {
-        return {
-          Success: false,
-          Message: item.Stock === 0 ? "Este item está esgotado." : `Restam apenas ${item.Stock} unidade(s).`,
-        };
+        return notifyResult(false, item.Stock === 0 ? "Este item está esgotado." : `Restam apenas ${item.Stock} unidade(s).`);
       }
 
       if (item.PerPlayer > 0 && item.Taken + quantity > item.PerPlayer) {
-        return {
-          Success: false,
-          Message: `Seu limite é de ${item.PerPlayer} unidade(s); você já resgatou ${item.Taken}.`,
-        };
+        return notifyResult(false, `Seu limite é de ${item.PerPlayer} unidade(s); você já resgatou ${item.Taken}.`);
       }
 
       const cost = item.Cost * quantity;
       if (balance() < cost) {
-        return { Success: false, Message: `Saldo insuficiente. Faltam ${cost - balance()} pontos.` };
+        return notifyResult(false, `Saldo insuficiente. Faltam ${cost - balance()} pontos.`);
       }
 
       const units = item.Amount * quantity;
@@ -825,17 +818,13 @@ if (import.meta.env.DEV && isBrowser()) {
       item.Taken += quantity;
       if (item.Stock > 0) item.Stock = Math.max(item.Stock - quantity, 0);
 
-      return {
-        Success: true,
-        Message: delivered
+      return notifyResult(true, delivered
           ? `${units}x ${name} resgatado!`
-          : `${units}x ${name} resgatado. A entrega ficou pendente — procure um administrador.`,
-        Balance: balance(),
-      };
+          : `${units}x ${name} resgatado. A entrega ficou pendente — procure um administrador.`, balance());
     },
 
     SaveShopItem: (body) => {
-      if (!body.Item) return { Success: false, Message: "Escolha um item válido do inventário." };
+      if (!body.Item) return notifyResult(false, "Escolha um item válido do inventário.");
 
       const next = {
         Item: body.Item,
@@ -851,12 +840,12 @@ if (import.meta.env.DEV && isBrowser()) {
       if (existing) Object.assign(existing, next);
       else shopItems.push({ ...next, Id: Math.max(0, ...shopItems.map((i) => i.Id)) + 1, Taken: 0 });
 
-      return { Success: true, Message: "Item salvo." };
+      return notifyResult(true, "Item salvo.");
     },
 
     RemoveShopItem: (body) => {
       shopItems = shopItems.filter((i) => i.Id !== body.Id);
-      return { Success: true, Message: "Item removido." };
+      return notifyResult(true, "Item removido.");
     },
 
     ShopOrders: () => shopOrders.map(clone),
@@ -864,10 +853,10 @@ if (import.meta.env.DEV && isBrowser()) {
     MarkDelivered: (body) => {
       const order = shopOrders.find((o) => o.Id === body.Id);
       if (!order || order.Delivered) {
-        return { Success: false, Message: "Pedido não encontrado ou já entregue." };
+        return notifyResult(false, "Pedido não encontrado ou já entregue.");
       }
       order.Delivered = true;
-      return { Success: true, Message: "Entrega marcada como concluída." };
+      return notifyResult(true, "Entrega marcada como concluída.");
     },
   };
 

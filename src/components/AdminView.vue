@@ -163,12 +163,8 @@ async function confirmApplication() {
       Note: reviewNote.value,
     });
 
-    if (!response?.Success) {
-      notify({ type: "vermelho", title: "Atenção", text: response?.Message || "Não foi possível revisar." });
-      return;
-    }
+    if (!response) return;
 
-    notify({ type: "verde", title: "Tudo certo", text: response.Message });
     reviewing.value = null;
     await loadApplications();
     await refresh();
@@ -192,12 +188,8 @@ async function confirmAdjust() {
       Reason: adjustForm.Reason,
     });
 
-    if (!response?.Success) {
-      notify({ type: "vermelho", title: "Atenção", text: response?.Message || "Não foi possível ajustar." });
-      return;
-    }
+    if (!response) return;
 
-    notify({ type: "verde", title: "Tudo certo", text: response.Message });
     adjusting.value = null;
     await loadInfluencers();
   } finally {
@@ -218,12 +210,8 @@ async function confirmRemeasure() {
       Views: remeasureViews.value,
     });
 
-    if (!response?.Success) {
-      notify({ type: "vermelho", title: "Atenção", text: response?.Message || "Não foi possível aferir." });
-      return;
-    }
+    if (!response) return;
 
-    notify({ type: "verde", title: "Tudo certo", text: response.Message });
     remeasuring.value = null;
     if (selected.value) await expand(selected.value);
     await loadInfluencers();
@@ -247,12 +235,8 @@ async function confirmAdd() {
   try {
     const response = await fetchNui("AddInfluencer", { Passport: addForm.Passport, Profiles: profiles });
 
-    if (!response?.Success) {
-      notify({ type: "vermelho", title: "Atenção", text: response?.Message || "Não foi possível cadastrar." });
-      return;
-    }
+    if (!response) return;
 
-    notify({ type: "verde", title: "Tudo certo", text: response.Message });
     adding.value = false;
     await loadInfluencers();
   } finally {
@@ -270,12 +254,8 @@ async function confirmEdit() {
   try {
     const response = await fetchNui("EditProfile", { Id: editing.value.Id, Identifier: editIdentifier.value });
 
-    if (!response?.Success) {
-      notify({ type: "vermelho", title: "Atenção", text: response?.Message || "Não foi possível salvar." });
-      return;
-    }
+    if (!response) return;
 
-    notify({ type: "verde", title: "Tudo certo", text: response.Message });
     editing.value = null;
     await loadInfluencers();
   } finally {
@@ -286,12 +266,8 @@ async function confirmEdit() {
 async function toggleProfile(profile) {
   const response = await fetchNui("ToggleProfile", { Id: profile.Id });
 
-  if (!response?.Success) {
-    notify({ type: "vermelho", title: "Atenção", text: response?.Message || "Não foi possível alterar." });
-    return;
-  }
+  if (!response) return;
 
-  notify({ type: "verde", title: "Tudo certo", text: response.Message });
   await loadInfluencers();
 }
 
@@ -300,12 +276,8 @@ async function confirmRemove() {
   try {
     const response = await fetchNui("RemoveProfile", { Id: removing.value.Id });
 
-    if (!response?.Success) {
-      notify({ type: "vermelho", title: "Atenção", text: response?.Message || "Não foi possível remover." });
-      return;
-    }
+    if (!response) return;
 
-    notify({ type: "verde", title: "Tudo certo", text: response.Message });
     removing.value = null;
     selected.value = null;
     await loadInfluencers();

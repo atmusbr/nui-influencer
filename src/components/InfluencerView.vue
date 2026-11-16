@@ -134,12 +134,8 @@ async function sendApplication() {
       Kind: isExchange.value ? 1 : 0,
     });
 
-    if (!response?.Success) {
-      notify({ type: "vermelho", title: "Atenção", text: response?.Message || "Não foi possível enviar." });
-      return;
-    }
+    if (!response) return;
 
-    notify({ type: "verde", title: "Tudo certo", text: response.Message });
     form.Profiles = {};
     form.Message = "";
     changing.value = false;
@@ -168,12 +164,8 @@ async function submitVideo() {
   try {
     const response = await fetchNui("Submit", { Url: url });
 
-    if (!response?.Success) {
-      notify({ type: "vermelho", title: "Atenção", text: response?.Message || "Não foi possível enviar." });
-      return;
-    }
+    if (!response) return;
 
-    notify({ type: "verde", title: "Tudo certo", text: response.Message });
     link.value = "";
     await refresh();
   } finally {

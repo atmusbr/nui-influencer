@@ -12,7 +12,6 @@
  */
 import { computed, reactive, ref, watch } from "vue";
 import fetchNui from "@utils/fetchNui";
-import { notify } from "@stores/notifications";
 import { theme } from "@stores/theme";
 import { panel } from "@stores/panel";
 import { formatNumber } from "@utils/format";
@@ -99,13 +98,9 @@ async function save() {
       TierThresholds: form.Tiers.map((entry) => ({ Tier: entry.Tier, Score: Number(entry.Score) || 0 })),
     });
 
-    if (!response?.Success) {
-      notify({ type: "vermelho", title: "Atenção", text: response?.Message || "Não foi possível salvar." });
-      return;
-    }
+    if (!response) return;
 
-    panel.settings = response.Settings || panel.settings;
-    notify({ type: "verde", title: "Tudo certo", text: response.Message });
+    panel.settings = response || panel.settings;
     emit("close");
   } finally {
     saving.value = false;
